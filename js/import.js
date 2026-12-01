@@ -32,16 +32,37 @@ function expCell(v) {
 }
 const txt = v => v == null ? '' : String(v).trim();
 
+/* Each field lists header names a distributor's bill might use. Matching is flexible:
+   punctuation and spacing are ignored, and a header is matched exactly, then by start, then by contains. */
 const ALIAS = {
-  billDate: ['bill date', 'date'], invoiceNo: ['invoice no', 'bill no'], distributor: ['distributor name', 'distributor'],
-  item: ['item name'], mfg: ['mfg'], hsn: ['hsn code', 'hsn'], batch: ['batch no', 'batch'], exp: ['exp date', 'expiry', 'exp'],
-  qty: ['quantity', 'qty'], free: ['free quantity', 'free qty', 'free'], mrp: ['mrp'], rate: ['rate'], disc: ['discount', 'disc'],
-  cgst: ['cgst'], sgst: ['sgst'], gst: ['gst'], net: ['net amount', 'amount'],
+  billDate: ['bill date', 'invoice date', 'inv date', 'date'],
+  invoiceNo: ['invoice no', 'invoice number', 'bill no', 'bill number', 'inv no', 'invoice'],
+  distributor: ['distributor name', 'distributor', 'supplier name', 'supplier', 'party name', 'party', 'vendor'],
+  item: ['item name', 'product name', 'medicine name', 'product', 'medicine', 'item', 'particulars', 'description'],
+  mfg: ['mfg', 'manufacturer', 'company', 'mfr', 'maker', 'comp'],
+  hsn: ['hsn code', 'hsn', 'hsncode', 'hsn sac'],
+  batch: ['batch no', 'batch number', 'batch', 'bno', 'b no', 'lot no', 'lot'],
+  exp: ['exp date', 'expiry date', 'expiry', 'exp dt', 'exp', 'expdt', 'edate'],
+  qty: ['quantity', 'qty', 'qnty', 'qty.'],
+  free: ['free quantity', 'free qty', 'free', 'scheme qty', 'scheme', 'bonus'],
+  mrp: ['mrp', 'm r p', 'mrp rs', 'mrp.'],
+  rate: ['rate', 'ptr', 'purchase rate', 'p rate', 'prate'],
+  disc: ['discount', 'disc', 'disc %', 'disc percent', 'cd', 'cd %', 'scheme disc'],
+  cgst: ['cgst', 'cgst %', 'c gst'],
+  sgst: ['sgst', 'sgst %', 's gst'],
+  igst: ['igst', 'igst %', 'i gst'],
+  gst: ['gst', 'gst %', 'tax', 'gst rate'],
+  net: ['net amount', 'net amt', 'net value', 'amount', 'line total', 'net'],
 };
+const normH = s => txt(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 function headMap(row) {
-  const h = row.map(x => txt(x).toLowerCase());
-  const out = {};
-  for (const [k, names] of Object.entries(ALIAS)) { for (const n of names) { const i = h.indexOf(n); if (i >= 0) { out[k] = i; break; } } }
+  const h = row.map(normH);
+  const out = {}, used = new Set();
+  const al = Object.entries(ALIAS).map(([k, names]) => [k, names.map(normH).filter(Boolean)]);
+  const pick = test => { for (const [k, cands] of al) { if (out[k] != null) continue; const i = h.findIndex((x, idx) => x && !used.has(idx) && test(x, cands)); if (i >= 0) { out[k] = i; used.add(i); } } };
+  pick((x, c) => c.includes(x));                               // exact (ignoring punctuation)
+  pick((x, c) => c.some(a => x.startsWith(a) || a.startsWith(x)));   // header starts the alias or vice-versa
+  pick((x, c) => c.some(a => a.length >= 3 && x.includes(a)));  // header contains an alias word
   return out;
 }
 
@@ -64,6 +85,7 @@ async function importWorkbook(file, onProgress) {
       const item = txt(g('item'));
       if (!item) continue;
       let cg = DB.num(g('cgst')), sg = DB.num(g('sgst'));
+      if (!cg && !sg && DB.num(g('igst'))) { cg = sg = DB.num(g('igst')) / 2; }   // IGST bill: show half as each
       if (!cg && !sg && DB.num(g('gst'))) { cg = sg = DB.num(g('gst')) / 2; }
       purchases.push({
         billDate: dateCell(g('billDate')), invoiceNo: txt(g('invoiceNo')), distributor: txt(g('distributor')) || name,
