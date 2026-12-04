@@ -981,6 +981,7 @@ async function importExcelFlow() {
 }
 function updateSyncDot() {
   const el = $('syncDot'); if (!el) return;
+  if (typeof Sync === 'undefined') { el.innerHTML = ''; return; }
   const s = Sync.state, on = Sync.enabled();
   const map = { off: ['', 'Not connected'], connecting: ['#f5b454', 'Connecting…'], ok: ['#2fbf71', 'Synced' + (s.pending ? ' · ' + s.pending + ' to send' : '')], error: ['#ff5c5c', 'Sync error'], offline: ['#93a3ab', 'Offline — will catch up'] };
   const [c, t] = on ? (map[s.state] || map.connecting) : map.off;
@@ -1028,15 +1029,24 @@ function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.do
 
 /* ================= start ================= */
 (async () => {
-  try { await DB.loadAll(); } catch (e) { $('page').innerHTML = '<div class="note bad">This browser blocked local storage, so the app cannot keep data. Open it in Chrome or Edge (not a private window).</div>'; return; }
-  applyTheme();
-  await License.licenseStart();
-  render();
-  Sync.onStatus(updateSyncDot);
-  if (Sync.enabled()) Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); });
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  setTimeout(checkForUpdate, 8000);                                   // soon after opening
-  setInterval(checkForUpdate, 20 * 60 * 1000);                        // every 20 min while open
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });   // when reopened
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser not to clear the data
+  try { await DB.loadAll(); }
+  catch (e) {
+    if (window.__recover) return window.__recover('This browser blocked local storage, so the app cannot open here. Use normal Chrome or Edge (not a private/incognito window), then tap Reload.');
+    try { $('page').innerHTML = '<div class="note bad">This browser blocked local storage. Open it in Chrome or Edge (not a private window).</div>'; } catch (e2) {}
+    return;
+  }
+  try {
+    applyTheme();
+    if (typeof License !== 'undefined') await License.licenseStart();
+    render();
+    if (typeof Sync !== 'undefined') { Sync.onStatus(updateSyncDot); if (Sync.enabled()) Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); }); }
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+    setTimeout(checkForUpdate, 8000);                                   // soon after opening
+    setInterval(checkForUpdate, 20 * 60 * 1000);                        // every 20 min while open
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });   // when reopened
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser not to clear the data
+  } catch (e) {
+    console.error('startup error', e);
+    if (window.__recover) window.__recover('Something went wrong while opening. Your bills and stock are safe. Tap Reload, or “Reload fresh” to load the newest version.');
+  }
 })();

@@ -42,5 +42,31 @@
 <script src="js/app.js"></script>
 <script src="js/sales.js"></script>
 <script src="js/sync.js"></script>
+<script>
+/* Safety net: independent of every file above. If the app has not opened a few seconds
+   after loading (a file failed to load, or a bad cached copy), show a Reload screen so it is
+   never a blank page. "Reload fresh" clears the cached app and loads the newest version; saved data is kept. */
+(function(){
+  function recover(msg){
+    if(document.getElementById('recoverScreen'))return;
+    var d=document.createElement('div');d.id='recoverScreen';
+    d.style.cssText='position:fixed;inset:0;z-index:400;display:grid;place-items:center;padding:24px;background:#0d1417;color:#e6edf0;font:15px system-ui,-apple-system,sans-serif;text-align:center';
+    d.innerHTML='<div style="max-width:400px"><div style="font-size:42px">℞</div><h2 style="margin:8px 0">Pharmacy Bill</h2><p style="color:#93a3ab;line-height:1.5">'+msg+'</p><div style="display:flex;gap:10px;justify-content:center;margin-top:16px"><button id="rcReload" style="background:#2bb3a3;color:#04201d;border:0;border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px">Reload</button><button id="rcFresh" style="background:transparent;color:#e6edf0;border:1px solid #26343a;border-radius:10px;padding:12px 20px;font-size:15px">Reload fresh</button></div><p style="color:#5d6b76;font-size:12px;margin-top:14px">“Reload fresh” clears the app’s cache and loads the newest version. Your bills and stock stay saved on this device.</p></div>';
+    document.body.appendChild(d);
+    document.getElementById('rcReload').onclick=function(){location.reload();};
+    document.getElementById('rcFresh').onclick=function(){
+      (async function(){
+        try{if('serviceWorker' in navigator){var rs=await navigator.serviceWorker.getRegistrations();for(var i=0;i<rs.length;i++)await rs[i].unregister();}}catch(e){}
+        try{if(window.caches){var ks=await caches.keys();for(var j=0;j<ks.length;j++)await caches.delete(ks[j]);}}catch(e){}
+        location.reload();
+      })();
+    };
+  }
+  window.__recover=recover;
+  window.addEventListener('error',function(ev){ if(ev && ev.filename && /\.js(\?|$)/.test(ev.filename)) setTimeout(function(){ if(!opened()) recover('The app could not load fully. Tap Reload. If it keeps happening, tap “Reload fresh”.'); }, 500); });
+  function opened(){ try{ var nav=document.getElementById('nav'); return (nav&&nav.children.length)||document.getElementById('gate')||document.getElementById('recoverScreen'); }catch(e){ return false; } }
+  setTimeout(function(){ if(!opened()) recover('This is taking longer than usual to open. Your data is safe. Tap Reload, or “Reload fresh” to load the newest version.'); }, 8000);
+})();
+</script>
 </body>
 </html>
