@@ -76,18 +76,17 @@ async function allLocalRecords() {
 }
 
 /* first connect for this device: pull everything, then push anything the server is missing or older on */
+/* Always pull EVERYTHING and push anything the server is missing or older on.
+   Done on every connect/start so the two devices always converge, even if their clocks differ. */
 async function reconcile() {
-  const lastUp = Number(DB.getSetting('syncLastUp_' + cfg.shop, 0)) || 0;
-  const full = lastUp === 0;
-  const { max, seen } = await pullSince(lastUp, full);
+  const { max, seen } = await pullSince(0, true);
   let newMax = max;
-  if (full) {
-    const mine = await allLocalRecords();
-    const toPush = mine.filter(r => (seen.get(r.store + '|' + r.uid) || 0) < r.up);
-    for (let i = 0; i < toPush.length; i += 500) await pushRecords(toPush.slice(i, i + 500));
-    toPush.forEach(r => { newMax = Math.max(newMax, r.up); });
-  }
+  const mine = await allLocalRecords();
+  const toPush = mine.filter(r => (seen.get(r.store + '|' + r.uid) || 0) < r.up);
+  for (let i = 0; i < toPush.length; i += 500) await pushRecords(toPush.slice(i, i + 500));
+  toPush.forEach(r => { newMax = Math.max(newMax, r.up); });
   await DB.setSetting('syncLastUp_' + cfg.shop, newMax);
+  return { pulled: seen.size, pushed: toPush.length };
 }
 
 /* local changes are queued and flushed together */
@@ -111,19 +110,34 @@ async function flush() {
   }
 }
 
+let pollN = 0;
 async function poll() {
   if (!cfg || SyncState.pulling || !navigator.onLine || document.hidden) return;
   SyncState.pulling = true;
   try {
-    const lastUp = Number(DB.getSetting('syncLastUp_' + cfg.shop, 0)) || 0;
-    const { max, count } = await pullSince(lastUp, false);
-    if (max > lastUp) await DB.setSetting('syncLastUp_' + cfg.shop, max);
+    pollN++;
+    const deepEvery = Math.round(600000 / POLL_MS);            // a full catch-up pull about every 10 min
+    const deep = pollN % deepEvery === 0;
+    const stored = Number(DB.getSetting('syncLastUp_' + cfg.shop, 0)) || 0;
+    const { max, count } = await pullSince(deep ? 0 : stored, false);   // deep pull self-heals clock-skew misses
+    if (max > stored) await DB.setSetting('syncLastUp_' + cfg.shop, max);
     SyncState.last = Date.now(); setState('ok');
     if (count && typeof onPulled === 'function') onPulled();
   } catch (e) { setState(navigator.onLine ? 'error' : 'offline', e.message); }
   finally { SyncState.pulling = false; }
 }
 let onPulled = null;
+
+/* manual repair: forget the watermark and reconcile everything both ways */
+async function repair() {
+  if (!cfg) cfg = config();
+  if (!cfg) throw new Error('Connect sync first.');
+  await DB.setSetting('syncLastUp_' + cfg.shop, 0);
+  const r = await reconcile();
+  SyncState.last = Date.now(); setState('ok');
+  if (typeof onPulled === 'function') onPulled();
+  return r;
+}
 
 async function start(afterPull) {
   stop();
@@ -153,4 +167,4 @@ async function test(url, key, shop) {
   return true;
 }
 
-window.Sync = { start, stop, test, enabled, config, state: SyncState, onStatus, poll, flush };
+window.Sync = { start, stop, test, enabled, config, state: SyncState, onStatus, poll, flush, repair };

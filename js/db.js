@@ -20,6 +20,10 @@ const NOT_IN_MEMORY = ['images', 'synctomb'];
 const SYNC_STORES = ['parties', 'purchases', 'sales', 'saleItems', 'adjust', 'adjustUndone'];
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2));
 let onLocalChange = null;                   // set by the sync module
+/* monotonic timestamp: never goes backwards and never repeats on this device, so two rows
+   changed in the same millisecond still get distinct, increasing _up values */
+let _lastStamp = 0;
+const stamp = () => { _lastStamp = Math.max(Date.now(), _lastStamp + 1); return _lastStamp; };
 
 let _db;
 function openDB() {
@@ -69,7 +73,7 @@ function rawPut(store, rows) { return tx([store], 'readwrite', t => { const s = 
 
 /* put many rows; returns them with ids filled in. opts.fromSync = applied from the cloud (don't push back). */
 async function putMany(store, rows, opts = {}) {
-  if (SYNC_STORES.includes(store) && !opts.fromSync) { const now = Date.now(); rows.forEach(r => { if (!r._uid) r._uid = uuid(); r._up = now; delete r._del; }); }
+  if (SYNC_STORES.includes(store) && !opts.fromSync) { rows.forEach(r => { if (!r._uid) r._uid = uuid(); r._up = stamp(); delete r._del; }); }
   await tx([store], 'readwrite', t => {
     const s = t.objectStore(store);
     return Promise.all(rows.map(r => reqP(s.put(r)).then(id => { if (STORES[store].autoIncrement && r.id == null) r.id = id; })));
@@ -88,7 +92,7 @@ async function delMany(store, keys, opts = {}) {
   await tx([store], 'readwrite', t => { const s = t.objectStore(store); keys.forEach(k => s.delete(k)); });
   D[store] = D[store].filter(x => !ks.has(x[key]));
   if (SYNC_STORES.includes(store) && !opts.fromSync) {
-    const now = Date.now(), tombs = gone.filter(r => r._uid).map(r => ({ k: store + '|' + r._uid, store, uid: r._uid, _up: now, _del: 1 }));
+    const tombs = gone.filter(r => r._uid).map(r => ({ k: store + '|' + r._uid, store, uid: r._uid, _up: stamp(), _del: 1 }));
     if (tombs.length) { await rawPut('synctomb', tombs); if (onLocalChange) onLocalChange('synctomb', tombs); }
   }
   invalidate();

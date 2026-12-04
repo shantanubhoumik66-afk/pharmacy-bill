@@ -857,7 +857,8 @@ PAGES.settings = q => {
       <div style="grid-column:1/-1"><label class="l">anon public key</label><input class="f" id="syKey" value="${g('syncKey')}" placeholder="eyJ..."></div>
       <div style="grid-column:1/-1"><label class="l">Shop ID (same on all devices of this shop)</label><div class="row-flex"><input class="f grow" id="syShop" value="${g('syncShop')}" placeholder="shop_..."><button class="btn" id="syMake">Make a Shop ID</button></div></div>
     </div>
-    <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="syConnect">Connect</button><button class="btn" id="syDisc">Disconnect</button><span id="syMsg" class="small"></span></div>
+    <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="syConnect">Connect</button><button class="btn" id="syRepair">↻ Repair sync</button><button class="btn" id="syDisc">Disconnect</button><span id="syMsg" class="small"></span></div>
+    <p class="muted small">If two devices show different data, press <b>Repair sync</b> on both — it re-checks every record and makes them match.</p>
     <p class="muted small">The Shop ID is the key to your data — keep it private, like a password. Anyone with all three boxes can see this shop's data.</p></div>
   <div class="card"><h2>🏪 Shop (printed on the sales invoice)</h2><div class="fields"><div><label class="l">Pharmacy name</label><input class="f" id="sShop" value="${g('shopName')}"></div>
     <div><label class="l">Address</label><input class="f" id="sAddr" value="${g('shopAddress')}"></div><div><label class="l">Phone</label><input class="f" id="sPhone" value="${g('shopPhone')}"></div>
@@ -896,6 +897,12 @@ PAGES.settings = q => {
       await Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); });
       toast('Live sync is on'); updateSyncDot();
     } catch (e) { $('syMsg').innerHTML = '<span class="neg">' + esc(e.message) + '</span>'; }
+  };
+  $('syRepair').onclick = async () => {
+    if (!Sync.enabled()) return toast('Connect sync first');
+    $('syMsg').innerHTML = '<span class="spin"></span> Repairing… (re-checking every record)';
+    try { const r = await Sync.repair(); $('syMsg').innerHTML = '<span class="pos">Done. Both devices now match.</span>'; toast('Sync repaired' + (r ? ' · ' + r.pushed + ' sent, ' + r.pulled + ' checked' : '')); renderNav(); }
+    catch (e) { $('syMsg').innerHTML = '<span class="neg">' + esc(e.message) + '</span>'; }
   };
   $('syDisc').onclick = async () => {
     if (!await ask('Disconnect sync', 'Stop syncing on this device? The data stays here, but changes will no longer travel to or from other devices until you connect again.', 'Disconnect')) return;
