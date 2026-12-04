@@ -52,7 +52,7 @@ function renderNav() {
     `<a href="#/${n[0]}" class="${cur === n[0] ? 'on' : ''}"><span class="ic">${n[2]}</span>${n[1]}${n[0] === 'scan' && waiting ? `<span class="cnt">${waiting}</span>` : ''}</a>`).join('');
   $('shopName').textContent = DB.getSetting('shopName', '') || 'Pharmacy Bill';
   updateSyncDot();
-  $('dataInfo').textContent = DB.D.purchases.length ? DB.D.purchases.length.toLocaleString('en-IN') + ' bill lines · ' + DB.bills().length.toLocaleString('en-IN') + ' bills' : 'No data yet';
+  $('dataInfo').textContent = (DB.D.purchases.length ? DB.D.purchases.length.toLocaleString('en-IN') + ' bill lines · ' + DB.bills().length.toLocaleString('en-IN') + ' bills · ' : '') + 'app ' + APP_VERSION;
 }
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
