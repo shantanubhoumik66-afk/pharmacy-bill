@@ -67,6 +67,7 @@ async function loadAll() {
     const need = D[n].filter(r => !r._uid);
     if (need.length) { const now = Date.now(); need.forEach(r => { r._uid = uuid(); r._up = r._up || now; }); await rawPut(n, need); }
   }
+  try { await dedupLocal(); } catch (e) {}
   invalidate();
 }
 function rawPut(store, rows) { return tx([store], 'readwrite', t => { const s = t.objectStore(store); return Promise.all(rows.map(r => reqP(s.put(r)))); }); }
@@ -109,6 +110,26 @@ async function applyRemote(store, rec) {
   return true;
 }
 const byUid = (store, uid) => D[store].find(x => x._uid === uid);
+/* Remove local rows that share the same sync id (duplicates that would clash on upload).
+   Keeps the newest copy of each id. Returns how many extra rows were removed. */
+async function dedupLocal() {
+  let removed = 0;
+  for (const store of SYNC_STORES) {
+    const keep = new Map(), extraKeys = [], key = STORES[store].keyPath;
+    for (const r of D[store]) {
+      if (!r._uid) continue;
+      const cur = keep.get(r._uid);
+      if (!cur) { keep.set(r._uid, r); continue; }
+      const winner = Number(r._up || 0) >= Number(cur._up || 0) ? r : cur;
+      const loser = winner === r ? cur : r;
+      keep.set(r._uid, winner);
+      extraKeys.push(loser[key]);
+    }
+    if (extraKeys.length) { await delMany(store, extraKeys, { fromSync: true }); removed += extraKeys.length; }
+  }
+  if (removed) invalidate();
+  return removed;
+}
 async function clearStores(names) {
   await tx(names, 'readwrite', t => names.forEach(n => t.objectStore(n).clear()));
   names.forEach(n => { if (n === 'settings') D.settings = {}; else D[n] = []; });
@@ -295,5 +316,5 @@ async function importBackup(obj) {
   for (const s of obj.settings || []) await setSetting(s.k, s.v);
 }
 
-window.DB = { r2x, D, loadAll, applyRemote, byUid, rawPut, tx, reqP, SYNC_STORES, uuid, setLocalChange: fn => { onLocalChange = fn; }, imagesInfo, clearImages, putImage, getImage, delImage, putMany, delMany, clearStores, setSetting, getSetting, num, r2, normKey, batchKey, calcNet, expKey, expShow, expNorm,
+window.DB = { r2x, D, loadAll, applyRemote, byUid, dedupLocal, rawPut, tx, reqP, SYNC_STORES, uuid, setLocalChange: fn => { onLocalChange = fn; }, imagesInfo, clearImages, putImage, getImage, delImage, putMany, delMany, clearStores, setSetting, getSetting, num, r2, normKey, batchKey, calcNet, expKey, expShow, expNorm,
   toISO, showDate, todayISO, stock, itemInfo, itemNames, bills, partyStats, gstinOK, panOf, matchWords, exportBackup, importBackup, invalidate };

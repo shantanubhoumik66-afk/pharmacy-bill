@@ -41,7 +41,11 @@ function tombRecord(t) { return { shop: cfg.shop, store: t.store, uid: t.uid, up
 
 async function pushRecords(recs) {
   if (!recs.length) return;
-  const res = await fetchT(rest(TABLE), { method: 'POST', headers: { ...headers(), Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(recs) }, 30000);
+  // one row per (shop,store,uid) per request — a repeated key in one upsert is a DB error (cardinality violation)
+  const m = new Map();
+  for (const r of recs) { const k = r.shop + '|' + r.store + '|' + r.uid; const e = m.get(k); if (!e || r.up >= e.up) m.set(k, r); }
+  const uniq = [...m.values()];
+  const res = await fetchT(rest(TABLE), { method: 'POST', headers: { ...headers(), Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(uniq) }, 30000);
   if (!res.ok) throw new Error('push ' + res.status + ' ' + (await res.text()).slice(0, 120));
 }
 
@@ -68,10 +72,11 @@ async function pullSince(ts, collectSeen) {
 }
 
 async function allLocalRecords() {
-  const out = [];
-  for (const store of DB.SYNC_STORES) for (const r of DB.D[store]) if (r._uid) out.push(toRecord(store, r));
+  const out = [], at = new Map();   // store|uid -> index, keep the newest
+  const add = (k, rec) => { const i = at.get(k); if (i == null) { at.set(k, out.length); out.push(rec); } else if (rec.up >= out[i].up) out[i] = rec; };
+  for (const store of DB.SYNC_STORES) for (const r of DB.D[store]) if (r._uid) add(store + '|' + r._uid, toRecord(store, r));
   const tombs = await DB.tx(['synctomb'], 'readonly', async t => DB.reqP(t.objectStore('synctomb').getAll()));
-  for (const tmb of tombs) out.push(tombRecord(tmb));
+  for (const tmb of tombs) add(tmb.store + '|' + tmb.uid, tombRecord(tmb));
   return out;
 }
 
@@ -132,8 +137,10 @@ let onPulled = null;
 async function repair() {
   if (!cfg) cfg = config();
   if (!cfg) throw new Error('Connect sync first.');
+  let removed = 0;
+  try { if (DB.dedupLocal) removed = await DB.dedupLocal(); } catch (e) {}
   await DB.setSetting('syncLastUp_' + cfg.shop, 0);
-  const r = await reconcile();
+  const r = await reconcile(); if (r) r.removed = removed;
   SyncState.last = Date.now(); setState('ok');
   if (typeof onPulled === 'function') onPulled();
   return r;

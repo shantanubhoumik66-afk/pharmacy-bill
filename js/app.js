@@ -901,7 +901,7 @@ PAGES.settings = q => {
   $('syRepair').onclick = async () => {
     if (!Sync.enabled()) return toast('Connect sync first');
     $('syMsg').innerHTML = '<span class="spin"></span> Repairing… (re-checking every record)';
-    try { const r = await Sync.repair(); $('syMsg').innerHTML = '<span class="pos">Done. Both devices now match.</span>'; toast('Sync repaired' + (r ? ' · ' + r.pushed + ' sent, ' + r.pulled + ' checked' : '')); renderNav(); }
+    try { const r = await Sync.repair(); $('syMsg').innerHTML = '<span class="pos">Done. Both devices now match.' + (r && r.removed ? ' Removed ' + r.removed + ' duplicate(s).' : '') + '</span>'; toast('Sync repaired' + (r ? ' · ' + r.pushed + ' sent' + (r.removed ? ', ' + r.removed + ' duplicate(s) removed' : '') : '')); renderNav(); }
     catch (e) { $('syMsg').innerHTML = '<span class="neg">' + esc(e.message) + '</span>'; }
   };
   $('syDisc').onclick = async () => {
