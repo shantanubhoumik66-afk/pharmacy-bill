@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v24';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v25';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -166,7 +166,7 @@ PAGES.scan = () => {
         <div class="row-flex">${st(x)}
           ${x.status === 'ready' ? `<button class="btn sm pri" data-act="review">Check &amp; save</button>` : ''}
           ${['new', 'error'].includes(x.status) ? `<button class="btn sm" data-act="read">✨ Read</button><button class="btn sm" data-act="manual">Type it</button>` : ''}
-          ${x.status !== 'reading' ? `<button class="btn sm" data-act="menu" title="More">⋯</button>` : ''}</div></div>`).join('') : '<div class="empty">No bills yet. Add bill photos from Google Drive, upload them, or take a photo.</div>'}
+          <button class="btn sm" data-act="menu" title="More">⋯</button></div></div>`).join('') : '<div class="empty">No bills yet. Add bill photos from Google Drive, upload them, or take a photo.</div>'}
     </div>
     <p class="muted small">Gemini free tier: each bill is one request. If it says the limit is reached, wait a minute. Nothing is saved to stock until you press <b>Save bill</b>.</p>`;
   document.querySelectorAll('[data-thumb]').forEach(async el => { const id = el.dataset.thumb; if (!id) return; const im = await DB.getImage(id); if (im && /^image\//.test(im.blob.type)) el.outerHTML = `<img class="thumb" src="${URL.createObjectURL(im.blob)}" alt="">`; });
@@ -1068,6 +1068,7 @@ function applyTheme() { const t = DB.getSetting('theme', ''); if (t) document.do
   try {
     applyTheme();
     try { const gm = DB.getSetting('geminiModel', ''); if (gm && AI.GEMINI_RETIRED && AI.GEMINI_RETIRED.includes(gm)) await DB.setSetting('geminiModel', AI.GEMINI_DEFAULT_MODEL); } catch (e) {}
+    try { const stuck = DB.D.inbox.filter(x => x.status === 'reading'); if (stuck.length) { stuck.forEach(x => { x.status = 'new'; x.error = ''; }); await DB.putMany('inbox', stuck); } } catch (e) {}
     if (typeof License !== 'undefined') await License.licenseStart();
     render();
     if (typeof Sync !== 'undefined') { Sync.onStatus(updateSyncDot); if (Sync.enabled()) Sync.start(() => { if (!['bill', 'sale'].includes(route().page)) render(); else renderNav(); }); }
