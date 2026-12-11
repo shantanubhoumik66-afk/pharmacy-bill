@@ -74,7 +74,7 @@ window.addEventListener('hashchange', () => { LIMIT = {}; render(); window.scrol
 function closeSide() { $('side').classList.remove('on'); $('scrim').classList.remove('on'); }
 $('menuBtn').onclick = () => { $('side').classList.add('on'); $('scrim').classList.add('on'); };
 $('scrim').onclick = closeSide;
-$('fab').onclick = () => go('scan');
+$('fab').onclick = () => scanBillNow();
 
 /* table helper with "Show more" so 20,000 rows stay fast */
 function table(id, cols, rows, opt) {
@@ -95,7 +95,7 @@ function wireTable(id, rows, onClick, rerender) {
 
 /* ================= DASHBOARD ================= */
 PAGES.dashboard = () => {
-  setTop('Dashboard', `<button class="btn pri" onclick="go('sale')">🧮 <span class="lbl">New sale</span></button><button class="btn" onclick="go('scan')">📷 <span class="lbl">Scan bills</span></button><button class="btn" onclick="go('bill')">✎ <span class="lbl">New bill</span></button>`);
+  setTop('Dashboard', `<button class="btn pri" onclick="go('sale')">🧮 <span class="lbl">New sale</span></button><button class="btn" onclick="scanBillNow()">📷 <span class="lbl">Scan bill</span></button><button class="btn" onclick="go('bill')">✎ <span class="lbl">New bill</span></button>`);
   if (!DB.D.purchases.length) {
     $('page').innerHTML = `<div class="card" style="max-width:720px"><h2>Welcome 👋</h2>
       <p>Start by importing your existing Excel workbook (<b>PHARMACY_BILL.xlsm</b>). All distributors, bills, stock and adjustments are copied into this app. The file stays on this device.</p>
@@ -155,7 +155,7 @@ PAGES.scan = () => {
     <div class="sources">
       <div class="src" id="sDrive"><div class="big">🗂️</div><b>Google Drive folder</b><span class="muted small">${hasDrive ? 'Check the bills folder for new images' : 'Connect a folder in Settings'}</span></div>
       <div class="src" id="sUp"><div class="big">⬆</div><b>Upload images / PDF</b><span class="muted small">One file per bill, or pages of one bill</span></div>
-      <div class="src" id="sCam"><div class="big">📷</div><b>Take a photo</b><span class="muted small">Flat, bright, whole bill in frame</span></div>
+      <div class="src" id="sCam"><div class="big">📷</div><b>Scan bill (camera)</b><span class="muted small">Reads it and files under the distributor</span></div>
     </div>
     <div class="card queue"><h2>Bills <span class="sub">${q.filter(x => x.status === 'ready').length} ready · ${q.filter(x => x.status === 'new' || x.status === 'error').length} to read</span></h2>
       ${q.length ? q.slice(0, LIMIT.q || 60).map(x => `<div class="qi" data-id="${esc(x.fileId)}">
@@ -172,11 +172,29 @@ PAGES.scan = () => {
   document.querySelectorAll('[data-thumb]').forEach(async el => { const id = el.dataset.thumb; if (!id) return; const im = await DB.getImage(id); if (im && /^image\//.test(im.blob.type)) el.outerHTML = `<img class="thumb" src="${URL.createObjectURL(im.blob)}" alt="">`; });
   $('sDrive').onclick = () => hasDrive ? checkDrive(true) : go('settings', { s: 'drive' });
   $('sUp').onclick = () => addUploads(false);
-  $('sCam').onclick = () => addUploads(true);
+  $('sCam').onclick = () => scanBillNow();
   $('readAll').onclick = readAllNew;
   document.querySelectorAll('.qi [data-act]').forEach(b => b.onclick = () => queueAction(b.closest('.qi').dataset.id, b.dataset.act));
   if (hasDrive && !PAGES.scan._checked) { PAGES.scan._checked = true; checkDrive(false); }
 };
+/* One-tap: open the camera, read the bill with Gemini, and jump straight to the
+   review filed under the matched distributor. */
+async function scanBillNow() {
+  if (!License.guardWrite()) return;
+  const files = await pickFile('image/*', false, true);   // camera, one bill
+  if (!files.length) return;
+  const id = 'up-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  const img = await DB.putImage(id, files[0], files[0].name);
+  const entry = { fileId: id, name: files[0].name || 'Bill photo', source: 'upload', mime: files[0].type, imageId: img, pages: [img], status: 'new', added: Date.now() };
+  await DB.putMany('inbox', [entry]);
+  if (!DB.getSetting('geminiKey')) { toast('Photo saved. Add your free Gemini key in Settings to read bills.', 5000); return go('settings'); }
+  modal('<h3><span class="spin"></span> Reading the bill…</h3><p class="muted small">Gemini is reading every line and matching the distributor. This takes a few seconds.</p>');
+  let r; try { r = await readOne(entry); } catch (e) { r = { status: 'error', error: e.message }; }
+  closeModal();
+  if (r && r.status === 'ready') return go('bill', { inbox: id });      // review → Save files it under the distributor
+  toast((r && r.error) || 'Could not read the bill. Try a clearer, flat, well-lit photo.', 6000);
+  go('scan');
+}
 async function addUploads(camera) {
   const files = await pickFile('image/*,application/pdf', !camera, camera);
   if (!files.length) return;

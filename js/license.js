@@ -80,7 +80,7 @@ function gateHTML(inner) {
       <b style="font-size:17px">${esc(DB.getSetting('shopName', '') || 'Pharmacy Bill')}</b></div>${inner}</div></div>`;
 }
 function showGate(inner) { document.querySelector('.app').style.display = 'none'; $('fab').style.display = 'none'; const o = document.createElement('div'); o.innerHTML = gateHTML(inner); document.body.appendChild(o.firstElementChild); }
-function closeGate() { const g = $('gate'); if (g) g.remove(); document.querySelector('.app').style.display = ''; }
+function closeGate() { const g = $('gate'); if (g) g.remove(); document.querySelector('.app').style.display = ''; const f = $('fab'); if (f) f.style.display = ''; }
 
 function activationGate() {
   return new Promise(res => {
