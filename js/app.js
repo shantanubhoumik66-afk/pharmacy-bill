@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v11';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v21';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -181,11 +181,16 @@ PAGES.scan = () => {
    review filed under the matched distributor. */
 async function scanBillNow() {
   if (!License.guardWrite()) return;
-  const files = await pickFile('image/*', false, true);   // camera, one bill
-  if (!files.length) return;
+  let blob = null;
+  if (window.Scanner && Scanner.available()) {
+    const r = await Scanner.open();              // in-app scanner (live preview, guide, enhance)
+    if (r === null) return;                       // cancelled
+    if (r && !r.error) blob = r;                   // got a photo
+  }
+  if (!blob) { const files = await pickFile('image/*', false, true); if (!files.length) return; blob = files[0]; }   // fallback: device camera
   const id = 'up-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-  const img = await DB.putImage(id, files[0], files[0].name);
-  const entry = { fileId: id, name: files[0].name || 'Bill photo', source: 'upload', mime: files[0].type, imageId: img, pages: [img], status: 'new', added: Date.now() };
+  const img = await DB.putImage(id, blob, blob.name || 'Bill photo');
+  const entry = { fileId: id, name: blob.name || 'Bill photo', source: 'upload', mime: blob.type || 'image/jpeg', imageId: img, pages: [img], status: 'new', added: Date.now() };
   await DB.putMany('inbox', [entry]);
   if (!DB.getSetting('geminiKey')) { toast('Photo saved. Add your free Gemini key in Settings to read bills.', 5000); return go('settings'); }
   modal('<h3><span class="spin"></span> Reading the bill…</h3><p class="muted small">Gemini is reading every line and matching the distributor. This takes a few seconds.</p>');
