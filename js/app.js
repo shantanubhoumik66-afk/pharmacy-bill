@@ -7,7 +7,7 @@ const money = n => '₹' + (+n || 0).toLocaleString('en-IN', { minimumFractionDi
 const qty = n => { n = +n || 0; return n ? (Math.round(n * 100) / 100).toLocaleString('en-IN') : ''; };
 const qty0 = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-IN');
 const N = DB.num;
-const APP_VERSION = 'pb-v25';   // keep equal to VERSION in sw.js
+const APP_VERSION = 'pb-v26';   // keep equal to VERSION in sw.js
 const SYNC_SQL = `create table if not exists records (
   shop text not null, store text not null, uid text not null,
   up int8 not null, del int2 not null default 0, data jsonb,
@@ -44,7 +44,7 @@ const NAV = [
   ['grp', 'Bills'], ['scan', 'Scan bills', '📷'], ['bill', 'Bill Entry', '✎'], ['ledger', 'Distributor ledger', '▤'], ['purchases', 'Purchase Details', '📑'], ['parties', 'Party Details', '🏢'],
   ['grp', 'Sales'], ['sale', 'Sales Invoice', '🧮'], ['sales', 'Sales', '🧾'], ['saleitems', 'Sale Items', '☰'], ['gst', 'GST', '%'],
   ['grp', 'Stock'], ['stock', 'Stocks', '📦'], ['medicine', 'Medicine Search', '🔍'], ['expiry', 'Expiry Search', '⏳'],
-  ['grp', 'Setup'], ['settings', 'Settings & data', '⚙'],
+  ['grp', 'Setup'], ['compare', 'Compare AI', '🆚'], ['settings', 'Settings & data', '⚙'],
 ];
 function renderNav() {
   const cur = route().page, waiting = DB.D.inbox.filter(x => x.status === 'ready').length;
@@ -851,6 +851,16 @@ PAGES.settings = q => {
     <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sKeySave">Save</button><button class="btn" id="sKeyTest">Test</button><span id="sKeyMsg" class="small"></span></div>
     <p class="muted small">The key is kept only on this device. On the free tier Google may use the images to improve its products; for full privacy use a paid key.</p></div>
 
+  <div class="card"><h2>🤖 Other AI models (optional, paid — for Compare AI)</h2>
+    <p class="small" style="margin-top:0">Add a Claude or OpenAI key to compare them against Gemini on your own bills (<a href="#/compare">Compare AI</a>). These are paid APIs; keep the keys private.</p>
+    <div class="fields">
+      <div><label class="l">Claude (Anthropic) API key</label><input class="f" id="sClaudeKey" type="password" value="${g('claudeKey')}" placeholder="sk-ant-..."></div>
+      <div><label class="l">Claude model</label><input class="f" id="sClaudeModel" value="${g('claudeModel') || AI.CLAUDE_DEFAULT_MODEL}"></div>
+      <div><label class="l">OpenAI API key</label><input class="f" id="sOpenaiKey" type="password" value="${g('openaiKey')}" placeholder="sk-..."></div>
+      <div><label class="l">OpenAI model</label><input class="f" id="sOpenaiModel" value="${g('openaiModel') || AI.OPENAI_DEFAULT_MODEL}"></div>
+    </div>
+    <div class="row-flex" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><span id="sAiMsg" class="small"></span></div>
+    <p class="muted small">Browser note: Claude works direct from the browser; OpenAI may block direct browser calls (then it needs a small proxy). Use Compare AI to see which works and reads best.</p></div>
   <div class="card" id="sec-drive"><h2>🗂️ Google Drive bills folder</h2>
     <p class="small" style="margin-top:0">Put bill photos (from your phone or scanner) in one Drive folder. The app lists new files there and reads them.</p>
     <details class="small"><summary><b>One-time setup (about 10 minutes)</b></summary><ol class="steps">
@@ -907,6 +917,7 @@ PAGES.settings = q => {
     </div></div>`;
   $('sTheme').value = DB.getSetting('theme', '') || '';
   $('sRenew').onclick = () => License.renewDialog();
+  if ($('sAiSave')) $('sAiSave').onclick = async () => { for (const [k, id] of [['claudeKey', 'sClaudeKey'], ['claudeModel', 'sClaudeModel'], ['openaiKey', 'sOpenaiKey'], ['openaiModel', 'sOpenaiModel']]) await DB.setSetting(k, $(id).value.trim()); $('sAiMsg').innerHTML = '<span class="pos">Saved</span>'; };
   if ($('sqlCopy')) $('sqlCopy').onclick = () => { navigator.clipboard.writeText(SYNC_SQL).then(() => toast('SQL copied')); };
   $('syMake').onclick = () => { $('syShop').value = 'shop_' + Array.from(crypto.getRandomValues(new Uint8Array(18))).map(b => b.toString(36)).join('').slice(0, 24); };
   $('syConnect').onclick = async () => {

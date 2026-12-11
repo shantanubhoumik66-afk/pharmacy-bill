@@ -224,4 +224,61 @@ async function driveFile(id) {
   return r.blob();
 }
 
-window.AI = { readBill, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED };
+
+/* ---------- other AI providers (for the Compare screen / paid use) ---------- */
+const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+const OPENAI_DEFAULT_MODEL = 'gpt-4o';
+const FIELD_SPEC = `Return ONLY a JSON object with this shape (no markdown):
+{"distributor":"seller/distributor name at the top (not the buyer pharmacy)","distributor_gstin":"","invoice_no":"","invoice_date":"DD-MM-YYYY","bill_total":0,
+"items":[{"item":"product name with strength & form","mfg":"maker short name","hsn":"digits","batch":"","exp":"M/YY","qty":0,"free":0,"mrp":0,"rate":0,"disc_percent":0,"gst_percent":0,"amount":0}]}
+qty = charged packs (free is separate). rate = per pack before discount and before GST. gst_percent = total GST rate (0/5/12/18/28).`;
+
+function parseBillJson(t) {
+  t = String(t || '').trim().replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  return JSON.parse(t);
+}
+
+async function readClaude(blobs) {
+  const key = DB.getSetting('claudeKey', ''); if (!key) throw new Error('Add a Claude API key in Settings.');
+  const model = DB.getSetting('claudeModel', '') || CLAUDE_DEFAULT_MODEL;
+  const content = [];
+  for (const b of [].concat(blobs)) { const p = await prepareImage(b); content.push({ type: 'image', source: { type: 'base64', media_type: p.mime, data: p.data } }); }
+  content.push({ type: 'text', text: PROMPT + '\n\n' + FIELD_SPEC + '\nReturn JSON only.' });
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model, max_tokens: 4096, messages: [{ role: 'user', content }] }) });
+  if (!res.ok) { let m = res.status + ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error('Claude error: ' + m); }
+  const j = await res.json(); const t = (j.content || []).map(c => c.text || '').join('');
+  if (!t) throw new Error('Claude returned no result.');
+  return normaliseBill(parseBillJson(t));
+}
+
+async function readOpenAI(blobs) {
+  const key = DB.getSetting('openaiKey', ''); if (!key) throw new Error('Add an OpenAI API key in Settings.');
+  const model = DB.getSetting('openaiModel', '') || OPENAI_DEFAULT_MODEL;
+  const content = [];
+  for (const b of [].concat(blobs)) { const p = await prepareImage(b); content.push({ type: 'image_url', image_url: { url: 'data:' + p.mime + ';base64,' + p.data } }); }
+  content.push({ type: 'text', text: PROMPT + '\n\n' + FIELD_SPEC + '\nReturn JSON only.' });
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'authorization': 'Bearer ' + key },
+    body: JSON.stringify({ model, temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }) });
+  if (!res.ok) { let m = res.status + ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error('OpenAI error: ' + m); }
+  const j = await res.json(); const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  if (!t) throw new Error('OpenAI returned no result.');
+  return normaliseBill(parseBillJson(t));
+}
+
+async function readBillWith(provider, blobs) {
+  if (provider === 'claude') return readClaude(blobs);
+  if (provider === 'openai') return readOpenAI(blobs);
+  return readBill(blobs);     // gemini (default)
+}
+const PROVIDERS = [
+  { id: 'gemini', name: 'Google Gemini', keySetting: 'geminiKey', modelSetting: 'geminiModel', def: GEMINI_DEFAULT_MODEL, free: true },
+  { id: 'claude', name: 'Anthropic Claude', keySetting: 'claudeKey', modelSetting: 'claudeModel', def: CLAUDE_DEFAULT_MODEL },
+  { id: 'openai', name: 'OpenAI GPT', keySetting: 'openaiKey', modelSetting: 'openaiModel', def: OPENAI_DEFAULT_MODEL },
+];
+
+window.AI = { readBill, readBillWith, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED, CLAUDE_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, PROVIDERS };

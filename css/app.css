@@ -189,3 +189,5 @@ code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;pad
 .scshutter:active{transform:scale(.94)}
 .scenh{color:#fff;font-size:13px;display:flex;align-items:center;gap:6px;position:absolute;right:18px}
 @media (min-width:861px){.scenh{position:static}}
+
+.grid-cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;align-items:start}
