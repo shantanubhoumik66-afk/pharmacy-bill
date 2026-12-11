@@ -2,6 +2,8 @@
 'use strict';
 
 const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+/* try the stronger model first (reads dense bill tables better), then the lite one */
+const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 /* models Google has retired — if one is saved, fall back to the current default */
 const GEMINI_RETIRED = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-pro', 'gemini-pro', 'gemini-pro-vision'];
 
@@ -72,31 +74,38 @@ const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.on
 async function readBill(blobs) {
   const key = DB.getSetting('geminiKey', '');
   if (!key) throw new Error('Add your free Gemini API key in Settings first.');
-  let model = DB.getSetting('geminiModel', '') || GEMINI_DEFAULT_MODEL;
-  if (GEMINI_RETIRED.includes(model)) { model = GEMINI_DEFAULT_MODEL; try { await DB.setSetting('geminiModel', model); } catch (e) {} }
   const parts = [];
   for (const b of [].concat(blobs)) { const p = await prepareImage(b); parts.push({ inline_data: { mime_type: p.mime, data: p.data } }); }
   parts.push({ text: PROMPT });
   const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: BILL_SCHEMA } };
   const payload = JSON.stringify(body);
-  let res, msg = '', tries = 0, switched = false;
-  for (;;) {
-    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: payload });
-    if (res.ok) break;
-    msg = res.status + ''; try { msg = (await res.json()).error.message; } catch (e) {}
-    if ((res.status === 429 || res.status === 503) && tries++ < 2) { await new Promise(r => setTimeout(r, 4000 * tries)); continue; }
-    // model retired / not available -> switch to the current default once and retry
-    if (!switched && model !== GEMINI_DEFAULT_MODEL && (res.status === 404 || /no longer available|not found|not supported|update your code|is not available/i.test(msg))) {
-      switched = true; model = GEMINI_DEFAULT_MODEL; try { await DB.setSetting('geminiModel', model); } catch (e) {} continue;
+  // try the best model first, fall back to the lite one only if the better model is unavailable
+  const saved = DB.getSetting('geminiModel', '');
+  const candidates = [];
+  if (saved && !GEMINI_RETIRED.includes(saved)) candidates.push(saved);
+  for (const m of GEMINI_MODELS) if (!candidates.includes(m)) candidates.push(m);
+  const modelErr = (st, m) => st === 404 || /no longer available|not found|not supported|update your code|is not available|does not have access/i.test(m);
+  let res, msg = '', model = candidates[0];
+  for (let ci = 0; ci < candidates.length; ci++) {
+    model = candidates[ci];
+    let tries = 0, ok = false;
+    for (;;) {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: payload });
+      if (res.ok) { ok = true; break; }
+      msg = res.status + ''; try { msg = (await res.json()).error.message; } catch (e) {}
+      if ((res.status === 429 || res.status === 503) && tries++ < 2) { await new Promise(r => setTimeout(r, 4000 * tries)); continue; }
+      break;
     }
+    if (ok) break;
+    if (modelErr(res.status, msg) && ci < candidates.length - 1) continue;   // try the next model
     break;
   }
-  if (!res.ok) {
+  if (res.ok) { if (model !== saved) { try { await DB.setSetting('geminiModel', model); } catch (e) {} } }
+  else {
     if (res.status === 429) throw new Error('Gemini free limit reached for now. Wait a minute (or until tomorrow for the daily limit) and try again.');
     if (res.status === 400 && /api key/i.test(msg)) throw new Error('The Gemini API key is not valid. Check it in Settings.');
-    if (res.status === 404 || /no longer available|not found|not supported|update your code|is not available/i.test(msg))
-      throw new Error('The AI model “' + model + '” is not available for your key. In Settings, type a current model name (e.g. ' + GEMINI_DEFAULT_MODEL + ') and Save.');
+    if (modelErr(res.status, msg)) throw new Error('No usable AI model for your key. In Settings, type a current model name (e.g. ' + GEMINI_DEFAULT_MODEL + ') and Save.');
     throw new Error('Gemini error: ' + msg);
   }
   const j = await res.json();
@@ -215,4 +224,4 @@ async function driveFile(id) {
   return r.blob();
 }
 
-window.AI = { readBill, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_RETIRED };
+window.AI = { readBill, normaliseBill, matchItem, matchDistributor, driveList, driveFile, GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED };
