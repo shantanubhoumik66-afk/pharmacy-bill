@@ -32,8 +32,9 @@ const BILL_SCHEMA = {
           mrp: { type: 'NUMBER', description: 'MRP per pack' },
           rate: { type: 'NUMBER', description: 'Purchase rate per pack BEFORE discount and BEFORE GST (column Rate / PTR)' },
           disc_percent: { type: 'NUMBER', description: 'Trade discount percent on this line (column Disc%, D%, CD%). If only a discount amount is printed, give amount/(qty*rate)*100. 0 if none' },
-          cgst_percent: { type: 'NUMBER', description: 'CGST percent. If only total GST% is printed, give half of it' },
-          sgst_percent: { type: 'NUMBER', description: 'SGST percent. If only total GST% is printed, give half of it. For IGST bills give half of IGST here and in cgst' },
+          gst_percent: { type: 'NUMBER', description: 'TOTAL GST rate on this line as a whole number — one of 0, 5, 12, 18, 28. If the bill shows CGST% and SGST% separately, ADD them (6+6 = 12). If it shows IGST%, use that number. Do NOT give half.' },
+          cgst_percent: { type: 'NUMBER', description: 'CGST percent only, if printed separately (e.g. 6). Leave 0 if the bill shows a single total GST%.' },
+          sgst_percent: { type: 'NUMBER', description: 'SGST percent only, if printed separately (e.g. 6). Leave 0 if the bill shows a single total GST%.' },
           amount: { type: 'NUMBER', description: 'Line amount exactly as printed in the last amount column' },
         },
         required: ['item', 'qty', 'rate'],
@@ -49,6 +50,7 @@ Rules:
 - Read numbers exactly as printed. Do not invent values. If a value is not printed, use 0 for numbers and "" for text.
 - qty is the charged quantity; free (scheme, bonus, F.Qty, "+1" in "10+1") is separate.
 - rate is the per-pack purchase price before discount and before GST (PTR / Rate). If the bill only shows a price that already includes GST, convert it back to the price before GST.
+- GST: give gst_percent as the TOTAL rate on this line (0, 5, 12, 18 or 28). If the bill shows CGST% and SGST% separately, add them (6+6=12).
 - Expiry: always give M/YY (e.g. "03/27" -> "3/27", "MAR-2027" -> "3/27").
 - Ignore subtotal, tax summary, round-off and total rows: they are not items.
 - The distributor is the SELLER at the top, not the buyer pharmacy.
@@ -132,14 +134,28 @@ function matchItem(name) {
   return bs >= 0.75 ? { name: best, sure: false } : null;
 }
 
+/* snap a GST% to a real Indian slab (0,5,12,18,28): fixes a half-rate (6->12) or a doubled value (24->12) */
+function gstSlab(g) {
+  g = DB.num(g); if (!(g > 0)) return 0;
+  const slabs = [5, 12, 18, 28];
+  if (slabs.includes(g)) return g;
+  if (slabs.includes(g * 2)) return g * 2;   // gave one half: 2.5->5, 6->12, 9->18, 14->28
+  if (slabs.includes(g / 2)) return g / 2;   // doubled: 10->5, 24->12, 36->18, 56->28
+  let best = 0, bd = 1e9; for (const sl of [0, 5, 12, 18, 28]) { const d = Math.abs(sl - g); if (d < bd) { bd = d; best = sl; } }
+  return bd <= 1.5 ? best : g;               // otherwise snap only when very close
+}
 function normaliseBill(x) {
   const lines = (x.items || []).filter(i => i && i.item && (DB.num(i.qty) > 0 || DB.num(i.free) > 0)).map(i => {
-    let cg = DB.num(i.cgst_percent), sg = DB.num(i.sgst_percent);
-    if (cg && !sg) sg = cg; if (sg && !cg) cg = sg;
+    // total GST rate: prefer the single total field; else add the split parts; snap to a real GST slab
+    let total = DB.num(i.gst_percent);
+    if (!total) total = DB.num(i.cgst_percent) + DB.num(i.sgst_percent);
+    if (!total) total = DB.num(i.igst_percent);
+    total = gstSlab(total);
+    const half = DB.r2(total / 2);
     const l = {
       item: DB.normKey(i.item), mfg: String(i.mfg || '').toUpperCase().trim(), hsn: String(i.hsn || '').replace(/\D/g, ''),
       batch: String(i.batch || '').toUpperCase().trim(), exp: DB.expNorm(i.exp), qty: DB.num(i.qty), free: DB.num(i.free),
-      mrp: DB.num(i.mrp), rate: DB.num(i.rate), disc: DB.r2(DB.num(i.disc_percent)), cgst: cg, sgst: sg, billAmount: DB.num(i.amount),
+      mrp: DB.num(i.mrp), rate: DB.num(i.rate), disc: DB.r2(DB.num(i.disc_percent)), cgst: half, sgst: half, billAmount: DB.num(i.amount),
     };
     const m = matchItem(l.item);
     if (m && m.sure) l.item = m.name; else if (m) l.suggest = m.name;
